@@ -249,13 +249,8 @@ func (p *Plugin) Allocate(ctx context.Context, r *pluginapi.AllocateRequest) (*p
 	var current *v1.Pod
 	success := false
 	defer func() {
-		if success {
-			annotations := make(map[string]string)
-			annotations[utils.DeviceBindPhase] = utils.DeviceBindSuccess
-			err := utils.PatchPodAnnotations(current, annotations)
-			if err != nil {
-				logrus.Errorf("patch pod %s annotations error: %v", current.Name, err)
-			}
+		if current == nil {
+			return
 		}
 		ns := current.Namespace
 		name := current.Name
@@ -265,8 +260,15 @@ func (p *Plugin) Allocate(ctx context.Context, r *pluginapi.AllocateRequest) (*p
 		} else {
 			_, _, err := utils.GetNextDeviceRequest(utils.DeviceType, *pod)
 			if err != nil {
+				if success {
+					annotations := make(map[string]string)
+					annotations[utils.DeviceBindPhase] = utils.DeviceBindSuccess
+					if patchErr := utils.PatchPodAnnotations(pod, annotations); patchErr != nil {
+						logrus.Errorf("patch pod %s annotations error: %v", pod.Name, patchErr)
+					}
+				}
 				logrus.Infof("no device request. release nodelock %s", nodelock.NodeLockKey)
-				lockerr := nodelock.ReleaseNodeLock(GetNodeName(), nodelock.NodeLockKey, pod, success)
+				lockerr := nodelock.ReleaseNodeLock(GetNodeName(), nodelock.NodeLockKey, pod, false)
 				if lockerr != nil {
 					logrus.Errorf("failed to release lock:%s", lockerr.Error())
 				}
@@ -364,6 +366,7 @@ func (p *Plugin) Allocate(ctx context.Context, r *pluginapi.AllocateRequest) (*p
 		}
 		responses.ContainerResponses = append(responses.ContainerResponses, &response)
 	}
+	success = true
 	//log.Info(responses.ContainerResponses)
 	return &responses, nil
 }
